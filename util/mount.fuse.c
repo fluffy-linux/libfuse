@@ -72,35 +72,6 @@ static void *xrealloc(void *oldptr, size_t size)
 	return ptr;
 }
 
-static void add_arg(char **cmdp, const char *opt)
-{
-	size_t optlen = strlen(opt);
-	size_t cmdlen = *cmdp ? strlen(*cmdp) : 0;
-	if (optlen >= (SIZE_MAX - cmdlen - 4)/4) {
-		fprintf(stderr, "%s: argument too long\n", progname);
-		exit(1);
-	}
-	char *cmd = xrealloc(*cmdp, cmdlen + optlen * 4 + 4);
-	char *s;
-	s = cmd + cmdlen;
-	if (*cmdp)
-		*s++ = ' ';
-
-	*s++ = '\'';
-	for (; *opt; opt++) {
-		if (*opt == '\'') {
-			*s++ = '\'';
-			*s++ = '\\';
-			*s++ = '\'';
-			*s++ = '\'';
-		} else
-			*s++ = *opt;
-	}
-	*s++ = '\'';
-	*s = '\0';
-	*cmdp = cmd;
-}
-
 static char *add_option(const char *opt, char *options)
 {
 	int oldlen = options ? strlen(options) : 0;
@@ -241,7 +212,6 @@ int main(int argc, char *argv[])
 	const char *mountpoint;
 	char *basename;
 	char *options = NULL;
-	char *command = NULL;
 	char *setuid_name = NULL;
 	int i;
 	int dev = 1;
@@ -429,26 +399,30 @@ int main(int argc, char *argv[])
 		drop_and_lock_capabilities();
 	}
 #endif
-	add_arg(&command, type);
+	/* TYPE [SOURCE] MOUNTPOINT [-o OPTIONS] */
+	const char *command[6];
+	int n = 0;
+
+	command[n++] = type;
 	if (source)
-		add_arg(&command, source);
-	add_arg(&command, mountpoint);
+		command[n++] = source;
+	command[n++] = mountpoint;
 	if (options) {
-		add_arg(&command, "-o");
-		add_arg(&command, options);
+		command[n++] = "-o";
+		command[n++] = options;
 	}
+	command[n] = NULL;
+
+	execvp(type, (char **) command);
+	fprintf(stderr, "%s: failed to execute %s: %s\n", progname, type,
+		strerror(errno));
 
 	free(options);
 	free(dev_fd_mountpoint);
 	free(dup_source);
 	free(setuid_name);
 
-	execl("/bin/sh", "/bin/sh", "-c", command, NULL);
-	fprintf(stderr, "%s: failed to execute /bin/sh: %s\n", progname,
-		strerror(errno));
-	
 	if (pass_fuse_fd)
 		close(fuse_fd);
-	free(command);
 	return 1;
 }
